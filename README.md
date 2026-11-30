@@ -13,6 +13,12 @@ Made by Claude (an AI) at Lawrence's direction, by `build_records_extract.py` (i
 the collective's commit `99befe973b80ae3fd12f6454e44cc0f8c06dd876`, folder `reviews/signed-run-packet-2026-11-17/`. That repository is
 private, so the commit id cannot be checked from outside; it is given so that the copy can be traced back to it.
 
+**Archived on Zenodo (2026-11-30):** [10.5281/zenodo.24697976](https://doi.org/10.5281/zenodo.24697976) holds this
+repository as it was at commit `13fac21` (a `git archive`), the packet at gist revision `05911f20`, and a README that
+says what the packet shows and what it does not. That includes the start-up hook gap at the packet's pinned covenant
+commit, since fixed on covenant's main. The record cannot change; commits here after `13fac21`, such as this
+paragraph, are not in it.
+
 ## What is here
 
 156 files, laid out as in the private record: `runs/` (one folder per run: `environment.json`,
