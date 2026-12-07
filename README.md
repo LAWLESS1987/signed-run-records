@@ -58,6 +58,14 @@ packet; and the name Tetsu, an AI partner named throughout the public covenant r
 name (shown as `<user>`) and the surname (`<surname>`). It reads a git repository, so it cannot be run here; it
 shows what was matched and replaced, and the check that stops the build if any of it is left.
 
+**Changed after the copy was made (2026-12-06).** As it made this copy, the script wrote each file before its
+check had run, so a failed check still left a partial copy on disk, and its error quoted the matched text. The
+script here now checks everything in memory first, writes nothing if any check fails, and names only the file and
+rule number. It is no longer byte-for-byte the one that made the copy; that version is this file at commit
+`55d383e`. `test_build_records_extract.py` tests the change. `verify_sanitized.py` recomputes every sha256 in
+`SANITIZED.json` and fails on a mismatch or on a file in the extract's folders that it does not list. The workflow
+in `.github/workflows/verify.yml` runs both on every push.
+
 ## Not checked by this copy
 
 That these records are complete or that the runs happened as recorded: the copy shows what our run records say,

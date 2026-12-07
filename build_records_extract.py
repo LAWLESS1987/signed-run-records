@@ -122,7 +122,9 @@ def main():
         rel = path[len(BASE):]
         if rel.startswith(INCLUDE) and not rel.startswith(EXCLUDE):
             entries.append((rel, meta.split()[2]))
-    manifest, problems = [], []
+    # Two passes. First everything is built and checked in memory; only if no check fails is anything written.
+    # A problem names the file and the rule number, never the matched text: the error must not echo what it found.
+    manifest, outputs, problems, hits = [], [], [], 0
     for rel, blob in sorted(entries):
         data = git("cat-file", "blob", blob, binary=True)
         if b"\0" in data:
@@ -133,18 +135,18 @@ def main():
             text, n = rx.subn(rep, text)
             if n:
                 counts[name] = n
-        for rx in LEFT:
-            for m in rx.finditer(text):
-                problems.append("%s: %r" % (rel, text[max(0, m.start() - 20):m.end() + 5]))
+        for i, rx in enumerate(LEFT, 1):
+            n = sum(1 for _ in rx.finditer(text))
+            if n:
+                hits += n
+                problems.append("%s: rule %d" % (rel, i))
         new = text.encode("utf-8")
-        dst = os.path.join(out, rel)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        with open(dst, "wb") as fh:
-            fh.write(new)
+        outputs.append((rel, new))
         manifest.append({"path": rel, "original_git_blob": blob, "sha256": hashlib.sha256(new).hexdigest(),
                          "unchanged": not counts, "replaced": counts})
     if problems:
-        raise SystemExit("left in the extract (%d): %s" % (len(problems), problems[:5]))
+        raise SystemExit("left in the extract (%d matches in %d file/rule pairs); nothing written: %s"
+                         % (hits, len(problems), "; ".join(problems)))
     summary = {
         "about": "Cleaned extract of the Mutual Benefit Collective's private record for the signed-RUN packet "
                  "(issue #21). Each file is the committed original with only the replacements named in 'rules'; "
@@ -153,17 +155,24 @@ def main():
         "files": len(manifest), "unchanged_files": sum(1 for m in manifest if m["unchanged"]),
         "replacements": {n: sum(m["replaced"].get(n, 0) for m in manifest) for n, _, _ in RULES},
         "manifest": manifest}
-    with open(os.path.join(out, "SANITIZED.json"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(summary, indent=1, ensure_ascii=False) + "\n")
     r = summary["replacements"]
-    with open(os.path.join(out, "README.md"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(README % dict(commit=commit, files=len(manifest), unchanged=summary["unchanged_files"],
-                               changed=len(manifest) - summary["unchanged_files"], **r))
+    readme = README % dict(commit=commit, files=len(manifest), unchanged=summary["unchanged_files"],
+                           changed=len(manifest) - summary["unchanged_files"], **r)
     src = open(os.path.abspath(__file__), encoding="utf-8").read()
     src = re.sub(r"(?i)<surname>", "<surname>", re.sub(r"(?i)<user>(?!nce)", "<user>", src))
     for rx in LEFT:
         if rx.search(src):
-            raise SystemExit("redacted script copy still matches " + rx.pattern)
+            raise SystemExit("redacted script copy still matches " + rx.pattern + "; nothing written")
+    # Second pass: every check above has passed, so write.
+    for rel, new in outputs:
+        dst = os.path.join(out, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "wb") as fh:
+            fh.write(new)
+    with open(os.path.join(out, "SANITIZED.json"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(summary, indent=1, ensure_ascii=False) + "\n")
+    with open(os.path.join(out, "README.md"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(readme)
     with open(os.path.join(out, "build_records_extract.py"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(src)
     print("source", commit[:12], "| files", len(manifest), "| unchanged", summary["unchanged_files"],
