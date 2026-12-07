@@ -1,6 +1,7 @@
 """build_records_extract.py must refuse before writing anything, and must not echo what it refused.
 
-Run: python -I -m unittest test_build_records_extract -v   (needs git on PATH)
+Run: python -I test_build_records_extract.py -v   (needs git on PATH; -I leaves the current folder off sys.path,
+so -m unittest cannot import this file)
 
 The script reads a git repository laid out like the private record, so each test makes a small throwaway one in a
 temporary folder, copies the script into it, and runs it there. Nothing here reads or writes this repository.
@@ -61,6 +62,52 @@ class RefuseBeforeWrite(unittest.TestCase):
         said = self._run()
         for marker in (MARKER_A, MARKER_B, "chatgpt.com"):
             self.assertNotIn(marker, said, "the refusal echoed the forbidden content")
+
+
+class CleanAndScriptCopy(unittest.TestCase):
+    """A clean record set must build; a leak in the script copy must be reported by file and rule number only.
+
+    Codex's input: a clean runs/clean.txt reached the script-copy check and failed, because the public (redacted)
+    script matched its own placeholder literals, and the message printed the regex.
+    """
+    def _repo(self, extra_script_line=""):
+        self.tmp = tempfile.mkdtemp(prefix="extract_test_")
+        repo = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(repo, BASE, "runs"))
+        with open(os.path.join(repo, BASE, "runs", "clean.txt"), "w", newline="\n") as fh:
+            fh.write("a clean record\n")
+        with open(SCRIPT, encoding="utf-8") as fh:
+            src = fh.read()
+        with open(os.path.join(repo, "build_records_extract.py"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(src + extra_script_line)
+        _git(repo, "init", "-q")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "fixture")
+        self.out = os.path.join(self.tmp, "out")
+        r = subprocess.run([sys.executable, "-I", os.path.join(repo, "build_records_extract.py"), self.out],
+                           capture_output=True, text=True)
+        return r, r.stdout + r.stderr
+
+    def tearDown(self):
+        def writable(func, path, _exc):
+            os.chmod(path, 0o700)
+            func(path)
+        shutil.rmtree(self.tmp, onerror=writable)
+
+    def test_clean_records_build(self):
+        r, said = self._repo()
+        self.assertEqual(r.returncode, 0, "a clean set must build: " + said)
+        for name in ("runs/clean.txt", "SANITIZED.json", "README.md", "build_records_extract.py"):
+            self.assertTrue(os.path.isfile(os.path.join(self.out, name)), name + " not written")
+
+    def test_script_copy_leak_named_by_file_and_rule(self):
+        # rule 5 (chat links); the marker sits beside it so an echo of the match or its pattern would show
+        r, said = self._repo("# %s https://chatgpt.com/c/%s\n" % (MARKER_A, MARKER_B))
+        self.assertNotEqual(r.returncode, 0, "the build must refuse: " + said)
+        self.assertFalse(os.path.exists(self.out), "nothing may be written when a check fails")
+        self.assertIn("build_records_extract.py: rule 5", said)
+        for leak in (MARKER_A, MARKER_B, "chatgpt", "(?i)", "\\b"):
+            self.assertNotIn(leak, said, "the refusal echoed a match or a pattern")
 
 
 if __name__ == "__main__":

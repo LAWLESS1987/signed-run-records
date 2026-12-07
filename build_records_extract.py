@@ -160,9 +160,14 @@ def main():
                            changed=len(manifest) - summary["unchanged_files"], **r)
     src = open(os.path.abspath(__file__), encoding="utf-8").read()
     src = re.sub(r"(?i)<surname>", "<surname>", re.sub(r"(?i)<user>(?!nce)", "<user>", src))
-    for rx in LEFT:
-        if rx.search(src):
-            raise SystemExit("redacted script copy still matches " + rx.pattern + "; nothing written")
+    # The redaction markers themselves are not a leak: in a redacted copy the LEFT patterns contain them, so the
+    # copy would match its own placeholders. Check the copy with the exact markers taken out; any other match
+    # still stops the build. Report file and rule number only, as above.
+    probe = src.replace("<user>", "").replace("<surname>", "")
+    bad = [i for i, rx in enumerate(LEFT, 1) if rx.search(probe)]
+    if bad:
+        raise SystemExit("redacted script copy still matches; nothing written: "
+                         + "; ".join("build_records_extract.py: rule %d" % i for i in bad))
     # Second pass: every check above has passed, so write.
     for rel, new in outputs:
         dst = os.path.join(out, rel)
