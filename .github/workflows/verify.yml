@@ -1,0 +1,34 @@
+# Keeps the extract matching its manifest. verify_sanitized.py recomputes the sha256 of every SANITIZED.json entry
+# and fails on a mismatch, a missing file, or a file under the extract folders that the manifest does not list.
+# It reads the files twice, as checked out and as committed, so the two routes can disagree.
+#
+# What a green tick here does not say: that the records are true, or that the replacements were the right ones.
+# The copy has not moved since SANITIZED.json was written; that is all.
+name: verify
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The same pinned checkout commit the covenant repository's workflow uses.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Extract matches its manifest (files as checked out)
+        run: python3 -I verify_sanitized.py
+
+      - name: Extract matches its manifest (blobs as committed)
+        run: python3 -I verify_sanitized.py --rev HEAD
+
+      - name: Extract builder refuses before writing, without echoing what it refused
+        run: python3 -I test_build_records_extract.py -v
